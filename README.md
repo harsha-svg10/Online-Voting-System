@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 🗳️ Secure Online Voting System
 A scalable and secure full-stack web application designed to conduct digital elections with controlled access, one-vote-per-user validation, and real-time election monitoring.
 This system ensures transparency, security, and structured election management through role-based access and time-based restrictions.
@@ -137,3 +138,7 @@ Harshini K C
 Full Stack Developer
 Secure Systems Enthusiast
 
+=======
+# Online-Voting-System
+Secure Online Voting System using Node.js, Express and MongoDB
+>>>>>>> 00c63c3ab55e6a0db7274db06f62b70b3808d7c1
