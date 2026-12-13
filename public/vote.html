@@ -1,0 +1,374 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vote</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body class="results-page">
+
+  <header>
+    <div class="logo">
+      <img src="images/logo.avif" alt="App Logo">
+      <h1>Voting App</h1>
+    </div>
+
+    <nav>
+      <ul>
+        <li><a href="home.html">Home</a></li>
+        <li><a href="dashboard.html">Dashboard</a></li>
+        <li><a href="vote.html" class="active">Vote</a></li>
+        <li><a href="results.html">Results</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <div class="form-container">
+
+    <h2>Vote in Election</h2>
+
+    <input
+      type="text"
+      id="voterPhone"
+      placeholder="Your Phone Number"
+      autocomplete="tel"
+    >
+
+    <input
+      type="text"
+      id="electionCode"
+      placeholder="Election Code"
+      autocomplete="off"
+    >
+
+    <button type="button" id="loadButton" onclick="loadCandidates()">
+      Load Candidates
+    </button>
+
+    <div id="countdown"></div>
+
+    <div id="candidateList"></div>
+
+    <p id="msg"></p>
+
+    <button
+      class="back-home-btn"
+      type="button"
+      onclick="window.location.href='dashboard.html'"
+    >
+      ⬅ Back
+    </button>
+
+  </div>
+
+  <footer>
+    <p>&copy; 2025 Voting App. All rights reserved.</p>
+  </footer>
+
+  <script>
+
+    const voterPhone = document.getElementById("voterPhone");
+    const electionCode = document.getElementById("electionCode");
+    const candidateList = document.getElementById("candidateList");
+    const msg = document.getElementById("msg");
+    const countdown = document.getElementById("countdown");
+    const loadButton = document.getElementById("loadButton");
+
+    let countdownInterval = null;
+    let isSubmitting = false;
+
+    // Clear previous election information
+    function clearElection() {
+
+      candidateList.innerHTML = "";
+      countdown.innerText = "";
+
+      if (countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+      }
+    }
+
+    // Safely read JSON responses
+    async function readResponse(response) {
+
+      const text = await response.text();
+
+      let data;
+
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(
+          "Invalid server response. Please check the server."
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || `Server error: ${response.status}`
+        );
+      }
+
+      return data;
+    }
+
+    // Load candidates
+    async function loadCandidates() {
+
+      clearElection();
+
+      msg.innerText = "";
+
+      const phone = voterPhone.value.trim();
+      const code = electionCode.value.trim().toUpperCase();
+
+      if (!phone || !code) {
+        msg.innerText = "⚠️ Please enter both phone number and election code.";
+        return;
+      }
+
+      loadButton.disabled = true;
+      loadButton.innerText = "Loading...";
+
+      try {
+
+        // Check whether voter has already voted
+        const voteCheckResponse = await fetch(
+          "/api/elections/check-vote",
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+              phoneNumber: phone,
+              electionCode: code
+            })
+          }
+        );
+
+        const voteStatus = await readResponse(voteCheckResponse);
+
+        if (voteStatus.alreadyVoted) {
+          msg.innerText = "❌ You have already voted in this election.";
+          return;
+        }
+
+        // Fetch election details
+        const response = await fetch(
+          `/api/elections/${encodeURIComponent(code)}`
+        );
+
+        const data = await readResponse(response);
+
+        if (!data.candidates || data.candidates.length === 0) {
+          msg.innerText = "❌ No candidates found for this election.";
+          return;
+        }
+
+        // Check voting time
+        const now = new Date();
+        const start = new Date(data.startTime);
+        const end = new Date(data.deadline);
+
+        if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+          msg.innerText = "❌ Invalid election dates.";
+          return;
+        }
+
+        if (now < start) {
+          msg.innerText = "⛔ Voting has not started yet.";
+          return;
+        }
+
+        if (now > end) {
+          msg.innerText = "❌ Voting has ended.";
+          return;
+        }
+
+        // Display candidates
+        msg.innerText = "Select your candidate below.";
+
+        data.candidates.forEach(candidate => {
+
+          const button = document.createElement("button");
+
+          button.type = "button";
+
+          button.innerText =
+            `${candidate.name} ${candidate.symbol || ""}`;
+
+          button.addEventListener("click", () => {
+
+            voteCandidate(
+              phone,
+              code,
+              candidate.name
+            );
+
+          });
+
+          candidateList.appendChild(button);
+
+        });
+
+        // Start countdown
+        startCountdown(end);
+
+      } catch (error) {
+
+        console.error("Load candidates error:", error);
+
+        msg.innerText = "❌ " + error.message;
+
+      } finally {
+
+        loadButton.disabled = false;
+        loadButton.innerText = "Load Candidates";
+
+      }
+    }
+
+    // Submit vote
+    async function voteCandidate(phone, code, candidateName) {
+
+      if (isSubmitting) return;
+
+      const confirmVote = confirm(
+        `Are you sure you want to vote for ${candidateName}?`
+      );
+
+      if (!confirmVote) return;
+
+      isSubmitting = true;
+
+      const buttons = candidateList.querySelectorAll("button");
+
+      buttons.forEach(button => {
+        button.disabled = true;
+      });
+
+      msg.innerText = "Submitting your vote...";
+
+      try {
+
+        const response = await fetch(
+          "/api/elections/vote",
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+              phoneNumber: phone,
+              electionCode: code,
+              candidateName: candidateName
+            })
+          }
+        );
+
+        const result = await readResponse(response);
+
+        if (result.success) {
+
+          clearElection();
+
+          msg.innerText =
+            "✅ Your vote has been submitted successfully!";
+
+          voterPhone.disabled = true;
+          electionCode.disabled = true;
+
+          setTimeout(() => {
+            window.location.href = "dashboard.html";
+          }, 2000);
+
+        } else {
+
+          throw new Error(
+            result.message || "Vote submission failed."
+          );
+
+        }
+
+      } catch (error) {
+
+        console.error("Voting error:", error);
+
+        msg.innerText = "❌ " + error.message;
+
+        buttons.forEach(button => {
+          button.disabled = false;
+        });
+
+        isSubmitting = false;
+
+      }
+    }
+
+    // Countdown timer
+    function startCountdown(deadline) {
+
+      if (countdownInterval) {
+        clearInterval(countdownInterval);
+      }
+
+      function updateCountdown() {
+
+        const now = new Date();
+        const difference = deadline.getTime() - now.getTime();
+
+        if (difference <= 0) {
+
+          countdown.innerText = "⛔ Voting closed.";
+
+          clearInterval(countdownInterval);
+
+          candidateList.innerHTML = "";
+
+          msg.innerText = "Voting time has ended.";
+
+          return;
+        }
+
+        const days = Math.floor(
+          difference / (1000 * 60 * 60 * 24)
+        );
+
+        const hours = Math.floor(
+          (difference / (1000 * 60 * 60)) % 24
+        );
+
+        const minutes = Math.floor(
+          (difference / (1000 * 60)) % 60
+        );
+
+        const seconds = Math.floor(
+          (difference / 1000) % 60
+        );
+
+        countdown.innerText =
+          `⏳ Time left: ${days}d ${hours}h ${minutes}m ${seconds}s`;
+      }
+
+      updateCountdown();
+
+      countdownInterval = setInterval(
+        updateCountdown,
+        1000
+      );
+    }
+
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,291 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Add Candidates</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body class="dashboard-page">
+
+  <div class="form-container">
+    <h2>Add Candidates</h2>
+
+    <input
+      type="text"
+      id="candName"
+      placeholder="Candidate Name"
+    >
+
+    <input
+      type="text"
+      id="candSymbol"
+      placeholder="Symbol (e.g. 🐘)"
+    >
+
+    <button type="button" onclick="addCandidate()">
+      Add Candidate
+    </button>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Symbol</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+
+      <tbody id="candidateTableBody"></tbody>
+    </table>
+
+    <button type="button" onclick="submitElection()">
+      Submit Election
+    </button>
+
+    <button
+      class="back-home-btn"
+      type="button"
+      onclick="window.location.href='dashboard.html'"
+    >
+      ⬅ Back
+    </button>
+
+    <p id="msg"></p>
+  </div>
+
+  <script>
+    // Store candidates
+    const candidates = [];
+
+    // Add candidate
+    function addCandidate() {
+
+      const name = document.getElementById("candName").value.trim();
+      const symbol = document.getElementById("candSymbol").value.trim();
+
+      if (!name || !symbol) {
+        alert("Both fields are required.");
+        return;
+      }
+
+      // Prevent duplicate candidate names
+      if (candidates.some(c =>
+        c.name.toLowerCase() === name.toLowerCase()
+      )) {
+        alert("Candidate already exists.");
+        return;
+      }
+
+      candidates.push({
+        name: name,
+        symbol: symbol
+      });
+
+      displayCandidates();
+
+      document.getElementById("candName").value = "";
+      document.getElementById("candSymbol").value = "";
+    }
+
+    // Display candidates
+    function displayCandidates() {
+
+      const tableBody =
+        document.getElementById("candidateTableBody");
+
+      tableBody.innerHTML = "";
+
+      candidates.forEach((candidate, index) => {
+
+        const row = document.createElement("tr");
+
+        const nameCell = document.createElement("td");
+        nameCell.textContent = candidate.name;
+
+        const symbolCell = document.createElement("td");
+        symbolCell.textContent = candidate.symbol;
+
+        const actionCell = document.createElement("td");
+
+        const removeButton = document.createElement("button");
+        removeButton.textContent = "Remove";
+        removeButton.type = "button";
+
+        removeButton.addEventListener("click", () => {
+          removeCandidate(index);
+        });
+
+        actionCell.appendChild(removeButton);
+
+        row.appendChild(nameCell);
+        row.appendChild(symbolCell);
+        row.appendChild(actionCell);
+
+        tableBody.appendChild(row);
+      });
+    }
+
+    // Remove candidate
+    function removeCandidate(index) {
+
+      candidates.splice(index, 1);
+
+      displayCandidates();
+    }
+
+    // Submit election
+    async function submitElection() {
+
+      const msgBox = document.getElementById("msg");
+
+      let electionData;
+
+      try {
+        electionData = JSON.parse(
+          localStorage.getItem("electionData")
+        );
+      } catch (error) {
+        msgBox.textContent = "Invalid election data. Please start again.";
+        return;
+      }
+
+      if (!electionData) {
+        alert("Election details are missing. Please create an election again.");
+        return;
+      }
+
+      if (candidates.length === 0) {
+        alert("Please add at least one candidate.");
+        return;
+      }
+
+      const start = new Date(electionData.startTime);
+      const deadline = new Date(electionData.deadline);
+
+      if (
+        !electionData.adminPhone ||
+        !electionData.title ||
+        isNaN(start.getTime()) ||
+        isNaN(deadline.getTime())
+      ) {
+        msgBox.textContent = "Please check all election details.";
+        return;
+      }
+
+      if (deadline <= start) {
+        msgBox.textContent =
+          "End time must be later than start time.";
+        return;
+      }
+
+      const payload = {
+        ...electionData,
+        candidates: candidates
+      };
+
+      try {
+
+        msgBox.textContent = "Creating election...";
+
+        const response = await fetch("/api/elections/create", {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json"
+          },
+
+          body: JSON.stringify(payload)
+        });
+
+        const responseText = await response.text();
+
+        let result;
+
+        try {
+          result = JSON.parse(responseText);
+        } catch (error) {
+          throw new Error(
+            `Server returned an invalid response (HTTP ${response.status}).`
+          );
+        }
+
+        console.log("HTTP Status:", response.status);
+        console.log("Server Response:", result);
+
+        if (!response.ok) {
+          throw new Error(
+            result.message || `HTTP Error: ${response.status}`
+          );
+        }
+
+        if (!result.success || !result.code) {
+          throw new Error(
+            result.message || "Election creation failed."
+          );
+        }
+
+        // Display election code
+        msgBox.innerHTML = "";
+
+        const successText = document.createElement("strong");
+        successText.textContent = "Election created successfully!";
+
+        const codeLabel = document.createElement("p");
+        codeLabel.textContent = "Your Election Code:";
+
+        const codeText = document.createElement("h2");
+        codeText.textContent = result.code;
+
+        const copyButton = document.createElement("button");
+        copyButton.type = "button";
+        copyButton.textContent = "📋 Copy & Continue";
+
+        copyButton.addEventListener("click", () => {
+          copyCode(result.code);
+        });
+
+        msgBox.appendChild(successText);
+        msgBox.appendChild(codeLabel);
+        msgBox.appendChild(codeText);
+        msgBox.appendChild(copyButton);
+
+        msgBox.scrollIntoView({
+          behavior: "smooth",
+          block: "center"
+        });
+
+      } catch (error) {
+
+        console.error("Election submission error:", error);
+
+        msgBox.textContent =
+          "❌ Error: " + error.message;
+      }
+    }
+
+    // Copy election code
+    async function copyCode(code) {
+
+      try {
+
+        await navigator.clipboard.writeText(code);
+
+        alert("Election code copied successfully!");
+
+        window.location.href = "dashboard.html";
+
+      } catch (error) {
+
+        console.error("Copy error:", error);
+
+        alert("Unable to copy automatically. Your election code is: " + code);
+      }
+    }
+
+  </script>
+
+</body>
+</html>
